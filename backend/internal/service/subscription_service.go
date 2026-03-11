@@ -247,6 +247,12 @@ func (s *SubscriptionService) AssignOrExtendSubscription(ctx context.Context, in
 			return nil, false, fmt.Errorf("commit transaction: %w", err)
 		}
 
+		if !existingSub.IsWindowActivated() {
+			if err := s.userSubRepo.ActivateWindows(ctx, existingSub.ID, startOfDay(now)); err != nil {
+				return nil, false, fmt.Errorf("activate subscription windows: %w", err)
+			}
+		}
+
 		// 失效订阅缓存
 		s.InvalidateSubCache(input.UserID, input.GroupID)
 		if s.billingCacheService != nil {
@@ -293,11 +299,18 @@ func (s *SubscriptionService) createSubscription(ctx context.Context, input *Ass
 		validityDays = MaxValidityDays
 	}
 
+	group, err := s.groupRepo.GetByID(ctx, input.GroupID)
+	if err != nil {
+		return nil, fmt.Errorf("group not found: %w", err)
+	}
+
 	now := time.Now()
 	expiresAt := now.AddDate(0, 0, validityDays)
 	if expiresAt.After(MaxExpiresAt) {
 		expiresAt = MaxExpiresAt
 	}
+
+	windowStart := startOfDay(now)
 
 	sub := &UserSubscription{
 		UserID:     input.UserID,
@@ -310,6 +323,17 @@ func (s *SubscriptionService) createSubscription(ctx context.Context, input *Ass
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
+
+	if group.HasDailyLimit() {
+		sub.DailyWindowStart = &windowStart
+	}
+	if group.HasWeeklyLimit() {
+		sub.WeeklyWindowStart = &windowStart
+	}
+	if group.HasMonthlyLimit() {
+		sub.MonthlyWindowStart = &windowStart
+	}
+
 	// 只有当 AssignedBy > 0 时才设置（0 表示系统分配，如兑换码）
 	if input.AssignedBy > 0 {
 		sub.AssignedBy = &input.AssignedBy

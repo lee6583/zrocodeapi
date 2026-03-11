@@ -15,7 +15,7 @@
       <transition name="fade">
         <div v-if="!sidebarCollapsed" class="flex flex-col">
           <span class="text-lg font-bold text-gray-900 dark:text-white">
-            {{ siteName }}
+            {{ brandName }}
           </span>
           <!-- Version Badge -->
           <VersionBadge :version="siteVersion" />
@@ -176,7 +176,10 @@ const isAdmin = computed(() => authStore.isAdmin)
 const isDark = ref(document.documentElement.classList.contains('dark'))
 
 // Site settings from appStore (cached, no flicker)
-const siteName = computed(() => appStore.siteName)
+const brandName = computed(() => {
+  const name = appStore.siteName?.trim()
+  return !name || name === 'Sub2API' ? 'ZROCODE' : name
+})
 const siteLogo = computed(() => appStore.siteLogo)
 const siteVersion = computed(() => appStore.siteVersion)
 const settingsLoaded = computed(() => appStore.publicSettingsLoaded)

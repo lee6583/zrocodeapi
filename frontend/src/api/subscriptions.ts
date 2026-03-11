@@ -6,6 +6,23 @@
 import { apiClient } from './client'
 import type { UserSubscription, SubscriptionProgress } from '@/types'
 
+export interface PurchaseSubscriptionRequest {
+  plan_code: string
+  quantity: number
+  payment_method: 'alipay' | 'wechat'
+  client_order_no: string
+}
+
+export interface PurchaseSubscriptionResponse {
+  order_no: string
+  plan_code: string
+  plan_name: string
+  quantity: number
+  payment_method: 'alipay' | 'wechat'
+  total_amount_cny: number
+  subscription: UserSubscription
+}
+
 /**
  * Subscription summary for user dashboard
  */
@@ -67,10 +84,24 @@ export async function getSubscriptionProgress(
   return response.data
 }
 
+/**
+ * Purchase a subscription in native purchase mode
+ */
+export async function purchaseSubscription(
+  request: PurchaseSubscriptionRequest
+): Promise<PurchaseSubscriptionResponse> {
+  const response = await apiClient.post<PurchaseSubscriptionResponse>(
+    '/subscriptions/purchase',
+    request
+  )
+  return response.data
+}
+
 export default {
   getMySubscriptions,
   getActiveSubscriptions,
   getSubscriptionsProgress,
   getSubscriptionSummary,
-  getSubscriptionProgress
+  getSubscriptionProgress,
+  purchaseSubscription
 }

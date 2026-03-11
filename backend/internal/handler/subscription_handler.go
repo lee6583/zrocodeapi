@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"fmt"
+
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -28,6 +30,23 @@ type SubscriptionSummaryItem struct {
 type SubscriptionProgressInfo struct {
 	Subscription *dto.UserSubscription         `json:"subscription"`
 	Progress     *service.SubscriptionProgress `json:"progress"`
+}
+
+type PurchaseSubscriptionRequest struct {
+	PlanCode      string `json:"plan_code" binding:"required"`
+	Quantity      int    `json:"quantity"`
+	PaymentMethod string `json:"payment_method"`
+	ClientOrderNo string `json:"client_order_no"`
+}
+
+type PurchaseSubscriptionResponse struct {
+	OrderNo        string                `json:"order_no"`
+	PlanCode       string                `json:"plan_code"`
+	PlanName       string                `json:"plan_name"`
+	Quantity       int                   `json:"quantity"`
+	PaymentMethod  string                `json:"payment_method"`
+	TotalAmountCNY float64               `json:"total_amount_cny"`
+	Subscription   *dto.UserSubscription `json:"subscription"`
 }
 
 // SubscriptionHandler handles user subscription operations
@@ -185,4 +204,66 @@ func (h *SubscriptionHandler) GetSummary(c *gin.Context) {
 	}
 
 	response.Success(c, summary)
+}
+
+// Purchase handles self-service subscription purchase in native purchase mode
+// POST /api/v1/subscriptions/purchase
+func (h *SubscriptionHandler) Purchase(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not found in context")
+		return
+	}
+
+	var req PurchaseSubscriptionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+
+	if req.Quantity <= 0 {
+		req.Quantity = 1
+	}
+	if req.Quantity > 99 {
+		req.Quantity = 99
+	}
+
+	group, plan, err := h.subscriptionService.ResolveSelfServicePurchaseGroup(c.Request.Context(), req.PlanCode)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
+	validityDays := plan.ValidityDays * req.Quantity
+	totalAmountCNY := plan.PriceCNY * float64(req.Quantity)
+	notes := fmt.Sprintf(
+		"self-service purchase | order=%s | plan=%s | quantity=%d | payment_method=%s | total_cny=%.2f",
+		req.ClientOrderNo,
+		plan.Code,
+		req.Quantity,
+		req.PaymentMethod,
+		totalAmountCNY,
+	)
+
+	subscription, _, err := h.subscriptionService.AssignOrExtendSubscription(c.Request.Context(), &service.AssignSubscriptionInput{
+		UserID:       subject.UserID,
+		GroupID:      group.ID,
+		ValidityDays: validityDays,
+		AssignedBy:   0,
+		Notes:        notes,
+	})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
+	response.Success(c, PurchaseSubscriptionResponse{
+		OrderNo:        req.ClientOrderNo,
+		PlanCode:       plan.Code,
+		PlanName:       plan.DisplayName,
+		Quantity:       req.Quantity,
+		PaymentMethod:  req.PaymentMethod,
+		TotalAmountCNY: totalAmountCNY,
+		Subscription:   dto.UserSubscriptionFromService(subscription),
+	})
 }
