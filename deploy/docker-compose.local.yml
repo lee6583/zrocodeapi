@@ -24,15 +24,18 @@ services:
   # Sub2API Application
   # ===========================================================================
   sub2api:
-    image: weishaw/sub2api:latest
+    build:
+      context: ..
+      dockerfile: Dockerfile.prebuilt-frontend
+    image: zrocodeapi-local:latest
     container_name: sub2api
     restart: unless-stopped
     ulimits:
       nofile:
         soft: 100000
         hard: 100000
-    ports:
-      - "${BIND_HOST:-0.0.0.0}:${SERVER_PORT:-8080}:8080"
+    expose:
+      - "8080"
     volumes:
       # Local directory mapping for easy migration
       - ./data:/app/data
@@ -154,11 +157,35 @@ services:
     networks:
       - sub2api-network
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 30s
+
+  # ===========================================================================
+  # Frontend Static Server (mount prebuilt dist)
+  # ===========================================================================
+  sub2api-web:
+    image: nginx:1.27-alpine
+    container_name: sub2api-web
+    restart: unless-stopped
+    depends_on:
+      sub2api:
+        condition: service_healthy
+    ports:
+      - "${BIND_HOST:-0.0.0.0}:${SERVER_PORT:-8080}:8080"
+    volumes:
+      - ./frontend_dist:/usr/share/nginx/html:ro
+      - ./nginx.frontend.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - sub2api-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
 
   # ===========================================================================
   # PostgreSQL Database
